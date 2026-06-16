@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"sync/atomic"
+	"encoding/json"
 )
 
 type apiConfig struct {
@@ -26,6 +27,7 @@ func main() {
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileHandler))
 
 	mux.HandleFunc("GET /api/healthz", healthHandler)
+	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -60,13 +62,72 @@ func (cfg *apiConfig) metricsHandler(w http.ResponseWriter, r *http.Request) {
     		<p>Chirpy has been visited %d times!</p>
   		</body>
 	</html>`, cfg.fileserverHits.Load())
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(200)
 	w.Header().Add("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(html))
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(200)
 	w.Write([]byte("OK"))
+}
+
+func validateChirp(w http.ResponseWriter, r *http.Request) {
+	
+	type parameters struct {
+		Body string `json:"body"`
+	}
+
+	type lenChirp struct {
+		Valid bool `json:"valid"`
+	}
+
+	v := lenChirp{
+		Valid: true,
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	params := parameters{}
+	err := decoder.Decode(&params)
+	
+	if err != nil {
+		respondWithError(w, 500, "Something went wrong")
+		return
+	}
+
+	if len(params.Body) > 140 {
+		respondWithError(w, 400, "Chirps must be 140 characters or less")
+		return
+	}
+
+	respondWithJSON(w, 200, v)
+}
+
+//Helper Functions
+
+func respondWithError(w http.ResponseWriter, code int, msg string) {
+	type errorResponse struct {
+		Error string `json:"error"`
+	}
+
+	errResponse := errorResponse{
+		Error: msg,
+	}
+
+	respondWithJSON(w, code, errResponse)
+}
+
+func respondWithJSON(w http.ResponseWriter, code int, payload interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+
+	data, err := json.Marshal(payload)
+	if err != nil {
+		log.Printf("Error marshalling JSON: %s", err)
+		w.WriteHeader(500)
+		return
+	}
+
+	w.WriteHeader(code)
+	w.Write(data)
 }
