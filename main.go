@@ -6,19 +6,35 @@ import (
 	"net/http"
 	"sync/atomic"
 	"encoding/json"
+	"strings"
+	"os"
+	"database/sql"
+	"github.com/joho/godotenv"
+	_ "github.com/lib/pq"
+	"github.com/commlal/chirpy/internal/database"
 )
-
-type apiConfig struct {
-	fileserverHits atomic.Int32
-}
 
 func main() {
 	const port = "8080"
+
+	godotenv.Load()
+	dbURL := os.Getenv("DB_URL")
+	if dbURL == "" {
+		log.Fatal("DB_URL must be set")
+	}
+	log.Printf("Connected to database: %s", dbURL)
+
+	db, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatalf("Error opening database: %s", err)
+	}
+	dbQueries := database.New(db)
 
 	mux := http.NewServeMux()
 
 	apiCfg := apiConfig{
 		fileserverHits: atomic.Int32{},
+		db:				dbQueries,
 	}
 
 	fileHandler := http.FileServer(http.Dir("."))
@@ -40,6 +56,19 @@ func main() {
 	log.Printf("Serving on port %s", port)
 	log.Fatal(server.ListenAndServe())
 }
+
+var rudeWords = map[string]struct{}{
+	"kerfuffle": {},
+	"sharbert":  {},
+	"fornax":    {},
+}
+
+type apiConfig struct {
+	fileserverHits 	atomic.Int32
+	db				*database.Queries
+}
+
+// Handler Functions
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,18 +102,20 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("OK"))
 }
 
+//Chirp Functions
+
 func validateChirp(w http.ResponseWriter, r *http.Request) {
-	
+	const chirpLength = 140
 	type parameters struct {
 		Body string `json:"body"`
 	}
 
-	type lenChirp struct {
-		Valid bool `json:"valid"`
+	type validChirp struct {
+		CleanBody string `json:"cleaned_body"`
 	}
 
-	v := lenChirp{
-		Valid: true,
+	v := validChirp{
+		CleanBody: "",
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -96,12 +127,27 @@ func validateChirp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(params.Body) > 140 {
+	if len(params.Body) > chirpLength {
 		respondWithError(w, 400, "Chirps must be 140 characters or less")
 		return
 	}
 
+	v.CleanBody = replaceRude(params.Body)
+
 	respondWithJSON(w, 200, v)
+}
+
+func replaceRude(s string) string {
+	const replacement = "****"
+	cleanedChirp := []string{}
+	for word := range strings.SplitSeq(s, " ") {
+		if _, exists := rudeWords[strings.ToLower(word)]; exists {
+			cleanedChirp = append(cleanedChirp, replacement)
+		} else {
+			cleanedChirp = append(cleanedChirp, word)
+		}
+	}
+	return strings.Join(cleanedChirp, " ")
 }
 
 //Helper Functions
