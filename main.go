@@ -12,38 +12,49 @@ import (
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 	"github.com/commlal/chirpy/internal/database"
+	"time"
+	"github.com/google/uuid"	
+	"github.com/fatih/color"
 )
 
 func main() {
 	const port = "8080"
+	const filepathRoot = "."
 
 	godotenv.Load()
 	dbURL := os.Getenv("DB_URL")
 	if dbURL == "" {
-		log.Fatal("DB_URL must be set")
+		log.Fatal(color.RedString("ERROR: DB_URL variable in .env must be set"))
 	}
 	log.Printf("Connected to database: %s", dbURL)
 
-	db, err := sql.Open("postgres", dbURL)
-	if err != nil {
-		log.Fatalf("Error opening database: %s", err)
+	platform := os.Getenv("PLATFORM")
+	if platform == "" {
+		log.Fatal(color.RedString("ERROR: PLATFORM variable in .env must be set"))
 	}
-	dbQueries := database.New(db)
 
-	mux := http.NewServeMux()
+	dbConn, err := sql.Open("postgres", dbURL)
+	if err != nil {
+		log.Fatalf(color.RedString("ERROR: Error opening database: %s", err))
+	}
+	dbQueries := database.New(dbConn)
+
+
 
 	apiCfg := apiConfig{
 		fileserverHits: atomic.Int32{},
 		db:				dbQueries,
+		platform:		"dev",
 	}
 
-	fileHandler := http.FileServer(http.Dir("."))
-	fileHandler = http.StripPrefix("/app", fileHandler)
+	mux := http.NewServeMux()
 
+	fileHandler := apiCfg.middlewareMetricsInc(http.StripPrefix("/app", http.FileServer(http.Dir(filepathRoot))))
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileHandler))
 
 	mux.HandleFunc("GET /api/healthz", healthHandler)
 	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
+	mux.HandleFunc("POST /api/users", apiCfg.userCreation)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -53,7 +64,7 @@ func main() {
 		Handler: mux,
 	}
 
-	log.Printf("Serving on port %s", port)
+	log.Printf(color.GreenString("Serving on port %s", port))
 	log.Fatal(server.ListenAndServe())
 }
 
@@ -63,24 +74,42 @@ var rudeWords = map[string]struct{}{
 	"fornax":    {},
 }
 
+type User struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Email     string    `json:"email"`
+}
+
 type apiConfig struct {
 	fileserverHits 	atomic.Int32
 	db				*database.Queries
+	platform		string
 }
 
 // Handler Functions
 
 func (cfg *apiConfig) middlewareMetricsInc(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		log.Printf("Current Hit Count: %d", cfg.fileserverHits.Load())
+		log.Printf(color.GreenString("Current Hit Count: %d", cfg.fileserverHits.Load()))
 		cfg.fileserverHits.Add(1)
 		next.ServeHTTP(w, r)
 	})
 }
 
 func (cfg *apiConfig) resetHandler(w http.ResponseWriter, r *http.Request) {
+	if cfg.platform != "dev" {
+		respondWithError(w, 400, "Reset is not allowed")
+		return
+	}
 	cfg.fileserverHits.Store(0)
-	log.Printf("FileServer Hit Counter set to 0")
+	err := cfg.db.DeleteAllUsers(r.Context())
+	if err != nil {
+		respondWithError(w, 500, "DeleteAllUsers failed")
+		return
+	}
+	log.Printf(color.GreenString("ADMIN -- FileServer Hit Counter set to 0"))
+	log.Printf(color.GreenString("ADMIN -- All Users in database deleted"))
 }
 
 func (cfg *apiConfig) metricsHandler(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +130,7 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 	w.Write([]byte("OK"))
 }
+
 
 //Chirp Functions
 
@@ -131,9 +161,9 @@ func validateChirp(w http.ResponseWriter, r *http.Request) {
 		respondWithError(w, 400, "Chirps must be 140 characters or less")
 		return
 	}
-
+	
 	v.CleanBody = replaceRude(params.Body)
-
+	log.Printf(color.BlueString("Chirp validated and cleaned: %v", v.CleanBody))
 	respondWithJSON(w, 200, v)
 }
 
@@ -148,6 +178,40 @@ func replaceRude(s string) string {
 		}
 	}
 	return strings.Join(cleanedChirp, " ")
+}
+
+//User Management Functions
+
+func (cfg *apiConfig) userCreation(w http.ResponseWriter, r *http.Request) {
+	type newUser struct {
+		Email string `json:"email"`
+	}
+
+	decoder := json.NewDecoder(r.Body)
+	nu := newUser{}
+	err := decoder.Decode(&nu)
+	
+	if err != nil {
+		respondWithError(w, 500, "Something went wrong")
+		return
+	}
+	if nu.Email == "" {
+		respondWithError(w, 400, "Email can not be empty")
+		return
+	}
+
+	rawNU, err := cfg.db.CreateUser(r.Context(), nu.Email)
+	if err != nil {
+		respondWithError(w, 500, "Create user process failed")
+		return
+	}
+	log.Printf(color.YellowString("USER -- The following user was created: %v ", rawNU.Email))
+	respondWithJSON(w, 201, User{
+		ID:       	rawNU.ID,
+		CreatedAt: 	rawNU.CreatedAt,
+		UpdatedAt: 	rawNU.UpdatedAt,
+		Email:     	rawNU.Email,
+		})
 }
 
 //Helper Functions
@@ -169,7 +233,7 @@ func respondWithJSON(w http.ResponseWriter, code int, payload interface{}) {
 
 	data, err := json.Marshal(payload)
 	if err != nil {
-		log.Printf("Error marshalling JSON: %s", err)
+		log.Printf(color.RedString("Error marshalling JSON: %s", err))
 		w.WriteHeader(500)
 		return
 	}
