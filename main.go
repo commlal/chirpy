@@ -53,8 +53,10 @@ func main() {
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileHandler))
 
 	mux.HandleFunc("GET /api/healthz", healthHandler)
-	mux.HandleFunc("POST /api/validate_chirp", validateChirp)
+	// mux.HandleFunc("POST /api/validate_chirp", validateChirp) Merged into apiCfg.createChirp
 	mux.HandleFunc("POST /api/users", apiCfg.userCreation)
+
+	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -134,18 +136,23 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 
 //Chirp Functions
 
-func validateChirp(w http.ResponseWriter, r *http.Request) {
+type Chirp struct {
+	ID        uuid.UUID `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Body      string    `json:"body"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 	const chirpLength = 140
 	type parameters struct {
-		Body string `json:"body"`
+		Body 	string 		`json:"body"`
+		UserID uuid.UUID	`json:"user_id"`
 	}
 
 	type validChirp struct {
 		CleanBody string `json:"cleaned_body"`
-	}
-
-	v := validChirp{
-		CleanBody: "",
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -162,9 +169,34 @@ func validateChirp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
+	v := validChirp{
+		CleanBody: 	"",
+	}
+
 	v.CleanBody = replaceRude(params.Body)
-	log.Printf(color.BlueString("Chirp validated and cleaned: %v", v.CleanBody))
-	respondWithJSON(w, 200, v)
+
+
+
+	data, err := cfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
+		Body:   v.CleanBody,
+		UserID: params.UserID,
+	})
+	
+	if err != nil {
+		respondWithError(w, 500, "Chirp not created")
+		log.Printf(color.RedString("ERROR -- Chirp not created: %v"), err)
+		return
+	}
+	log.Printf(color.BlueString("CHIRP -- Chirp added to database: %v", data))
+
+
+	respondWithJSON(w, 201, Chirp{
+		ID:        data.ID,
+		CreatedAt: data.CreatedAt,
+		UpdatedAt: data.UpdatedAt,
+		Body:      data.Body,
+		UserID:    data.UserID,
+	})
 }
 
 func replaceRude(s string) string {
