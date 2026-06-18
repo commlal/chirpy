@@ -53,10 +53,10 @@ func main() {
 	mux.Handle("/app/", apiCfg.middlewareMetricsInc(fileHandler))
 
 	mux.HandleFunc("GET /api/healthz", healthHandler)
-	// mux.HandleFunc("POST /api/validate_chirp", validateChirp) Merged into apiCfg.createChirp
 	mux.HandleFunc("POST /api/users", apiCfg.userCreation)
 
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
+	mux.HandleFunc("GET /api/chirps", apiCfg.getAllChirps)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -175,8 +175,6 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 
 	v.CleanBody = replaceRude(params.Body)
 
-
-
 	data, err := cfg.db.CreateChirp(r.Context(), database.CreateChirpParams{
 		Body:   v.CleanBody,
 		UserID: params.UserID,
@@ -197,6 +195,25 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 		Body:      data.Body,
 		UserID:    data.UserID,
 	})
+}
+
+func (cfg *apiConfig) getAllChirps(w http.ResponseWriter, r *http.Request) {
+	var allChirps []Chirp
+	chirpsData, err := cfg.db.GetAllChirps(r.Context())
+	if err != nil {
+		respondWithError(w, 500, "Error retrieving Chirp data")
+		log.Printf(color.RedString("ERROR -- Unable to pull all Chirp data from database: %v"), err)
+	}
+	for _, chirp := range chirpsData{
+		allChirps = append(allChirps, Chirp{
+			ID:        chirp.ID,
+			CreatedAt: chirp.CreatedAt,
+			UpdatedAt: chirp.UpdatedAt,
+			Body:      chirp.Body,
+			UserID:    chirp.UserID,
+		})
+	}
+	respondWithJSON(w, 200, allChirps)
 }
 
 func replaceRude(s string) string {
