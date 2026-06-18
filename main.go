@@ -36,6 +36,7 @@ func main() {
 	dbConn, err := sql.Open("postgres", dbURL)
 	if err != nil {
 		log.Fatalf(color.RedString("ERROR: Error opening database: %s", err))
+		return
 	}
 	dbQueries := database.New(dbConn)
 
@@ -57,6 +58,7 @@ func main() {
 
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 	mux.HandleFunc("GET /api/chirps", apiCfg.getAllChirps)
+	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpByID)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -203,6 +205,7 @@ func (cfg *apiConfig) getAllChirps(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respondWithError(w, 500, "Error retrieving Chirp data")
 		log.Printf(color.RedString("ERROR -- Unable to pull all Chirp data from database: %v"), err)
+		return
 	}
 	for _, chirp := range chirpsData{
 		allChirps = append(allChirps, Chirp{
@@ -213,7 +216,42 @@ func (cfg *apiConfig) getAllChirps(w http.ResponseWriter, r *http.Request) {
 			UserID:    chirp.UserID,
 		})
 	}
+	log.Printf(color.BlueString("CHIRP -- Retrieving Complete Chirp Database: %v"), err)
 	respondWithJSON(w, 200, allChirps)
+}
+
+func (cfg *apiConfig) getChirpByID(w http.ResponseWriter, r *http.Request) {
+
+	chirpIDstr := r.PathValue("chirpID")
+
+	if chirpIDstr == "" {
+		respondWithError(w, 400, "No ChirpID submitted")
+		log.Printf(color.RedString("ERROR -- No ChirpID submitted to endpoint"))
+	}
+
+	chirpID, err := uuid.Parse(chirpIDstr)
+	if err != nil {
+		//respondWithError(w, 400, "Issue parsing UUID")
+		log.Printf(color.RedString("ERROR -- Issue parsing UUID: %v"), err)
+	}
+
+	log.Printf(color.BlueString("CHIRP -- Attempting to retrieve Chirp with ID: %v"), chirpID)
+	foundChirp, err := cfg.db.GetChirpByID(r.Context(), chirpID)
+	if err != nil {
+		respondWithError(w, 404, "No chirp found")
+		log.Printf(color.RedString("ERROR -- No Chirp found with ID: %v"), chirpID)
+		return
+	}
+
+	log.Printf(color.BlueString("CHIRP -- Found Chirp: %v"), foundChirp)
+	
+	respondWithJSON(w, 200, Chirp{
+		ID:        foundChirp.ID,
+		CreatedAt: foundChirp.CreatedAt,
+		UpdatedAt: foundChirp.UpdatedAt,
+		Body:      foundChirp.Body,
+		UserID:    foundChirp.UserID,
+	})
 }
 
 func replaceRude(s string) string {
