@@ -65,7 +65,7 @@ func (cfg *apiConfig) userLogin(w http.ResponseWriter, r *http.Request) {
 	type userCreds struct {
 		Password 	string 	`json:password`
 		Email 		string 	`json:"email"`
-		Expiry		int		`json:expires_in_seconds`
+		//Expiry		int		`json:expires_in_seconds`
 	}
 
 	decoder := json.NewDecoder(r.Body)
@@ -187,4 +187,64 @@ func (cfg *apiConfig) tokenRevoke (w http.ResponseWriter, r *http.Request) {
 		return
 	}
 		respondWithJSON(w, 204, nil)
+}
+
+func (cfg *apiConfig) updateUser (w http.ResponseWriter, r *http.Request) {
+	type userCreds struct {
+		NewPassword 	string 	`json:password`
+		NewEmail 		string 	`json:"email"`
+	}
+
+	//Auth check
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Issue with Authorization Header")
+		log.Printf(color.RedString("ERROR -- Issue extracting rToken from header: %v", err))
+		return
+	}
+	//Get user details from JWT
+	uID, err := auth.ValidateJWT(token, cfg.JWTSecret)
+	if err != nil {
+		respondWithError(w, 401, "Issue validating JWT")
+		log.Printf(color.RedString("ERROR -- Issue validating JWT: %v", token))
+		return
+	}
+
+	//Read JSON details from request, check is valid
+	decoder := json.NewDecoder(r.Body)
+	newCreds := userCreds{}
+	er := decoder.Decode(&newCreds)
+	if er != nil {
+		respondWithError(w, 500, "Something went wrong")
+		log.Printf(color.RedString("ERROR: Issue reading login request: %v", err))
+		return
+	}
+
+	//Hash Password
+	hp, err := auth.HashPassword(newCreds.NewPassword)
+	if err != nil {
+		respondWithError(w, 500, "Issue with password")
+		log.Printf(color.RedString("ERROR -- Issue hashing password: %v", err))
+		return
+	}
+
+	//Update database
+	uParams := database.UpdateUserParams {
+		ID:				uID,
+		Email:			newCreds.NewEmail,
+		HashedPassword:	hp,
+	}
+
+	userDetails, err := cfg.db.UpdateUser(r.Context(), uParams)
+	if err != nil {
+		respondWithError(w, 401, "Problem updating user")
+		log.Printf(color.RedString("ERROR: Problem updating user: %v"), err)
+		return
+	}
+	respondWithJSON(w, 200, User{
+		ID:       		userDetails.ID,
+		CreatedAt: 		userDetails.CreatedAt,
+		UpdatedAt: 		userDetails.UpdatedAt,
+		Email:     		userDetails.Email,
+		})
 }
