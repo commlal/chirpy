@@ -35,7 +35,6 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 
 	decoder := json.NewDecoder(r.Body)
 	params := parameters{}
-	
 	err := decoder.Decode(&params)
 	
 	if err != nil {
@@ -46,7 +45,6 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 
 	//JWT Check
 	token, err := auth.GetBearerToken(r.Header)
-	log.Printf(color.MagentaString("Checking: %v", token))
 	if err != nil {
 		respondWithError(w, 401, "Issue retrieving Authorization Bearer header")
 		log.Print(color.RedString("ERROR -- Issue retrieving Authorization Bearer header"))

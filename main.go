@@ -54,6 +54,8 @@ func main() {
 	mux.HandleFunc("GET /api/healthz", healthHandler)
 	mux.HandleFunc("POST /api/users", apiCfg.userCreation)
 	mux.HandleFunc("POST /api/login", apiCfg.userLogin)
+	mux.HandleFunc("POST /api/refresh", apiCfg.tokenRefresh)
+	mux.HandleFunc("POST /api/revoke", apiCfg.tokenRevoke)
 
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 	mux.HandleFunc("GET /api/chirps", apiCfg.getAllChirps)
@@ -84,6 +86,7 @@ type User struct {
 	Email     		string    	`json:"email"`
 	HashedPassword	string		`json:"hashed_password"`
 	UserJWT			string		`json:"token"`
+	AccessToken		string		`json:"refresh_token"`
 }
 
 type apiConfig struct {

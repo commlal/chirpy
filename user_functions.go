@@ -4,11 +4,11 @@ import (
 	"log"
 	"net/http"
 	"encoding/json"
-	//"time"
 	_ "github.com/lib/pq"
 	"github.com/fatih/color"
 	"github.com/commlal/chirpy/internal/auth"
 	"github.com/commlal/chirpy/internal/database"
+	"github.com/google/uuid"
 )
 
 
@@ -100,34 +100,91 @@ func (cfg *apiConfig) userLogin(w http.ResponseWriter, r *http.Request) {
 		log.Printf(color.YellowString("AUTHENTICATION: Error in authentication of password: %v", err))
 		return
 	}
-	
-	//Generating JWT
-	//expiresIn := time.Duration(uc.Expiry)*time.Second
-	/* DEBUG SECTION Trying to get submitted time to work
-	log.Printf(color.CyanString("DEBUG: uc.Expiry is: %v", uc.Expiry))
-	if uc.Expiry > 3600 || uc.Expiry == 0 {
-		expiresIn := time.Duration(3600)*time.Second
-	} 
-	*/
-	
-	uJWT, err := auth.MakeJWT(dbEntry.ID, cfg.JWTSecret, 3600)
-	if err != nil {
-		respondWithError(w, 400, "Issue generating JWT for user")
-		log.Print(color.RedString("ERROR: Issue generating JWT for user"))
-	}
 
 	if pwAuth { //Success!
+		uJWT, err := auth.MakeJWT(dbEntry.ID, cfg.JWTSecret, 3600) //JWT expires after one hour
+		if err != nil {
+			respondWithError(w, 400, "Issue generating JWT for user")
+			log.Print(color.RedString("ERROR: Issue generating JWT for user"))
+			return
+		}
+		at := auth.MakeRefreshToken()
+		userDetails := database.CreateRefreshTokenParams{
+			Token:	at,
+			UserID:	dbEntry.ID,
+		}
+		rToken, err := cfg.db.CreateRefreshToken(r.Context(), userDetails)
+		if err != nil {
+			respondWithError(w, 400, "Issue generating Refresh Token for user")
+			log.Printf(color.RedString("ERROR: Issue generating Refresh Token for user: %v"), err)
+			return
+		}
 		log.Printf(color.YellowString("AUTHENTICATION: Login for user %v successful"), dbEntry.Email)
 		respondWithJSON(w, 200, User{
-		ID:       	dbEntry.ID,
-		CreatedAt: 	dbEntry.CreatedAt,
-		UpdatedAt: 	dbEntry.UpdatedAt,
-		Email:     	dbEntry.Email,
-		UserJWT:	uJWT,
+		ID:       		dbEntry.ID,
+		CreatedAt: 		dbEntry.CreatedAt,
+		UpdatedAt: 		dbEntry.UpdatedAt,
+		Email:     		dbEntry.Email,
+		UserJWT:		uJWT,
+		AccessToken:	rToken.Token,
 		})
 	} else { //Failed
 		respondWithError(w, 401, "Incorrect email or password")
 		log.Print(color.YellowString("AUTHENTICATION: Failed Login"))
 		return
 	}
+}
+
+func (cfg *apiConfig) tokenRefresh (w http.ResponseWriter, r *http.Request) {
+	type refreshResp struct {
+		Token string `json:"token"`
+	}
+	rToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Issue with refreshing tokens")
+		log.Printf(color.RedString("ERROR -- Issue extracting rToken from header: %v", err))
+		return
+	}
+
+	uID, err := cfg.db.GetUserFromRefreshToken(r.Context(), rToken) 
+	if err != nil {
+		respondWithError(w, 401, "Error in Token Database")
+		log.Printf(color.RedString("ERROR -- Error generated whilst looking up refresh token: %v", err))
+		return
+	}
+	if uID == uuid.Nil { //Token not found
+		respondWithError(w, 401, "Unauthorised")
+		log.Print(color.RedString("UNAUTHORISED -- Invalid Refresh Token"))
+		return
+	} 
+	newJWT, err := auth.MakeJWT(uID, cfg.JWTSecret, 3600)
+	if err != nil {
+		respondWithError(w, 400, "Issue regenerating JWT for user")
+		log.Print(color.RedString("ERROR -- Issue regenerating JWT for user"))
+		return
+	}
+	log.Print(color.YellowString("AUTHENTICATION -- JWT reissued for user: %v", uID))
+	respondWithJSON(w, 200, refreshResp{Token: newJWT})
+}
+
+func (cfg *apiConfig) tokenRevoke (w http.ResponseWriter, r *http.Request) {
+	rToken, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 400, "Issue with refreshing tokens")
+		log.Printf(color.RedString("ERROR -- Issue extracting rToken from header: %v", err))
+		return
+	}
+
+	uID, err := cfg.db.RevokeRefreshToken(r.Context(), rToken)
+	if err != nil {
+		respondWithError(w, 400, "Issue revoking refresh token")
+		log.Printf(color.RedString("ERROR -- Issue revoking refresh token: %v", err))
+		return
+	}
+	if uID == uuid.Nil {
+		respondWithError(w, 400, "Refresh Token Invalid")
+		log.Print(color.RedString("ERROR -- Refresh token not in database"))
+		return
+	}
+		respondWithJSON(w, 204, nil)
 }
