@@ -1,2 +1,4 @@
 /tests
 .env
+/internal/auth/auth_test.go
+/internal/auth/auth_config.go
