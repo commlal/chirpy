@@ -161,3 +161,50 @@ func replaceRude(s string) string {
 
 
 
+func (cfg *apiConfig) deleteChirp(w http.ResponseWriter, r *http.Request) {
+	chirpIDstr := r.PathValue("chirpID")
+
+	token, err := auth.GetBearerToken(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Issue with Authorization Header")
+		log.Printf(color.RedString("ERROR -- Issue extracting rToken from header: %v", err))
+		return
+	}
+
+	uID, err := auth.ValidateJWT(token, cfg.JWTSecret)
+	if err != nil {
+		respondWithError(w, 403, "Issue validating JWT")
+		log.Printf(color.RedString("ERROR -- Issue validating JWT: %v", token))
+		return
+	}
+
+	//Look up chirp
+	chirpID, err := uuid.Parse(chirpIDstr)
+	if err != nil {
+		//RespondWithError(w, 403, "Issue parsing UUID")
+		log.Printf(color.RedString("ERROR -- Issue parsing UUID: %v"), err)
+		return
+	}
+
+	log.Printf(color.BlueString("CHIRP -- Attempting to retrieve Chirp with ID: %v"), chirpID)
+	foundChirp, err := cfg.db.GetChirpByID(r.Context(), chirpID)
+	if err != nil {
+		respondWithError(w, 404, "No chirp found")
+		log.Printf(color.RedString("ERROR -- No Chirp found with ID: %v"), chirpID)
+		return
+	}
+
+	if foundChirp.UserID != uID {//User is not chirp author
+		respondWithError(w, 403, "Forbidden")
+		log.Printf(color.RedString("UNAUTHORISED -- Unauth user attempted to delete userID: %v ChirpID: %v"), uID, chirpID)
+		return
+	}
+
+	//Delete Chirp
+	er := cfg.db.DeleteChirp(r.Context(), foundChirp.ID)
+	if er != nil { //failed to delete
+		respondWithError(w, 404, "Not Found")
+		return
+	}
+	respondWithJSON(w, 204, nil)
+}
