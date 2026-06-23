@@ -93,6 +93,37 @@ func (cfg *apiConfig) createChirp(w http.ResponseWriter, r *http.Request) {
 
 func (cfg *apiConfig) getAllChirps(w http.ResponseWriter, r *http.Request) {
 	var allChirps []Chirp
+
+	//Return all Chirps by UUID in author_id
+	authorString := r.URL.Query().Get("author_id")
+	if authorString != "" { 
+		authorUUID, err := uuid.Parse(authorString)
+		if err != nil {
+		respondWithError(w, 401, "Invalid Author ID")
+		log.Printf(color.RedString("ERROR -- Issue with submitted author ID: %v"), err)
+		return
+		}
+
+		chirpsData, err := cfg.db.GetChirpByAuthor(r.Context(), authorUUID)
+		if err != nil {
+		respondWithError(w, 500, "Error retrieving Chirp data")
+		log.Printf(color.RedString("ERROR -- Unable to pull all Chirp data from database for user: %v"), err)
+		return
+		}
+		for _, chirp := range chirpsData{
+			allChirps = append(allChirps, Chirp{
+				ID:        chirp.ID,
+				CreatedAt: chirp.CreatedAt,
+				UpdatedAt: chirp.UpdatedAt,
+				Body:      chirp.Body,
+				})
+			}
+		log.Printf(color.BlueString("CHIRP -- Retrieving Complete Chirp Database for User: %v"), authorUUID)
+		respondWithJSON(w, 200, allChirps)
+		return
+		}
+	
+	//Return all chirps in database
 	chirpsData, err := cfg.db.GetAllChirps(r.Context())
 	if err != nil {
 		//respondWithError(w, 500, "Error retrieving Chirp data")
@@ -108,7 +139,7 @@ func (cfg *apiConfig) getAllChirps(w http.ResponseWriter, r *http.Request) {
 			UserID:    chirp.UserID,
 		})
 	}
-	log.Printf(color.BlueString("CHIRP -- Retrieving Complete Chirp Database: %v"), err)
+	log.Printf(color.BlueString("CHIRP -- Retrieving Complete Chirp Database"))
 	respondWithJSON(w, 200, allChirps)
 }
 

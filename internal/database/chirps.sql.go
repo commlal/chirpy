@@ -7,6 +7,7 @@ package database
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -67,6 +68,46 @@ func (q *Queries) GetAllChirps(ctx context.Context) ([]Chirp, error) {
 			&i.UpdatedAt,
 			&i.Body,
 			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getChirpByAuthor = `-- name: GetChirpByAuthor :many
+SELECT id, created_at, updated_at, body FROM chirps
+WHERE user_id = $1
+`
+
+type GetChirpByAuthorRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Body      string
+}
+
+func (q *Queries) GetChirpByAuthor(ctx context.Context, userID uuid.UUID) ([]GetChirpByAuthorRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChirpByAuthor, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetChirpByAuthorRow
+	for rows.Next() {
+		var i GetChirpByAuthorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Body,
 		); err != nil {
 			return nil, err
 		}
