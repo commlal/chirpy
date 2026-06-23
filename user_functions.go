@@ -54,10 +54,11 @@ func (cfg *apiConfig) userCreation(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf(color.YellowString("USER -- The following user was created: %v ", rawNU.Email))
 	respondWithJSON(w, 201, User{
-		ID:       	rawNU.ID,
-		CreatedAt: 	rawNU.CreatedAt,
-		UpdatedAt: 	rawNU.UpdatedAt,
-		Email:     	rawNU.Email,
+		ID:       		rawNU.ID,
+		CreatedAt: 		rawNU.CreatedAt,
+		UpdatedAt: 		rawNU.UpdatedAt,
+		Email:     		rawNU.Email,
+		IsChirpyRed:	rawNU.IsChirpyRed,
 		})
 }
 
@@ -127,6 +128,7 @@ func (cfg *apiConfig) userLogin(w http.ResponseWriter, r *http.Request) {
 		Email:     		dbEntry.Email,
 		UserJWT:		uJWT,
 		AccessToken:	rToken.Token,
+		IsChirpyRed:	dbEntry.IsChirpyRed,
 		})
 	} else { //Failed
 		respondWithError(w, 401, "Incorrect email or password")

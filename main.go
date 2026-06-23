@@ -37,8 +37,6 @@ func main() {
 	}
 	dbQueries := database.New(dbConn)
 
-
-
 	apiCfg := apiConfig{
 		fileserverHits: atomic.Int32{},
 		db:				dbQueries,
@@ -62,7 +60,9 @@ func main() {
 	mux.HandleFunc("POST /api/chirps", apiCfg.createChirp)
 	mux.HandleFunc("GET /api/chirps", apiCfg.getAllChirps)
 	mux.HandleFunc("GET /api/chirps/{chirpID}", apiCfg.getChirpByID)
-	mux.HandleFunc("DELETE /api/chirps/{chirpID}", apiCfg.deleteChirp)	
+	mux.HandleFunc("DELETE /api/chirps/{chirpID}", apiCfg.deleteChirp)
+	
+	mux.HandleFunc("POST /api/polka/webhooks", apiCfg.polkaWebhooks)
 
 	mux.HandleFunc("GET /admin/metrics", apiCfg.metricsHandler)
 	mux.HandleFunc("POST /admin/reset", apiCfg.resetHandler)
@@ -90,6 +90,7 @@ type User struct {
 	HashedPassword	string		`json:"hashed_password"`
 	UserJWT			string		`json:"token"`
 	AccessToken		string		`json:"refresh_token"`
+	IsChirpyRed		bool		`json:"is_chirpy_red"`
 }
 
 type apiConfig struct {
