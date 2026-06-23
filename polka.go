@@ -6,6 +6,7 @@ import (
 	"github.com/fatih/color"
 	"net/http"
 	"encoding/json"
+	"github.com/commlal/chirpy/internal/auth"
 )
 
 func (cfg *apiConfig) polkaWebhooks(w http.ResponseWriter, r *http.Request) {
@@ -15,7 +16,6 @@ func (cfg *apiConfig) polkaWebhooks(w http.ResponseWriter, r *http.Request) {
 			UserID string `json:"user_id"`
 		} `json:"data"`
 	}
-	log.Print(color.MagentaString("DEBUG -- Attempt Upgrade"))
 
 	decoder := json.NewDecoder(r.Body)
 	pw := PolkaWebhook{}
@@ -26,6 +26,19 @@ func (cfg *apiConfig) polkaWebhooks(w http.ResponseWriter, r *http.Request) {
 		log.Printf(color.RedString("ERROR -- Issue reading Polka Webhook: %v", err))
 		return
 	}
+
+	apiKey, err := auth.GetAPIKey(r.Header)
+	if err != nil {
+		respondWithError(w, 401, "Issue retrieving APIKey from header")
+		log.Printf(color.RedString("ERROR -- Issue retrieving APIKey from header: %v", err))
+		return
+	}
+	if apiKey != cfg.apiKey {
+		respondWithError(w, 401, "Incorrect or missing API Key")
+		log.Print(color.RedString("ERROR -- API Key from Polka does not match system API Key"))
+		return
+	}
+
 	if pw.Event != "user.upgraded" {
 		respondWithError(w, 204, "Something went wrong")
 		log.Print(color.RedString("ERROR -- Non-UserUpgrade request sent to Polka Webhook"))
@@ -39,7 +52,7 @@ func (cfg *apiConfig) polkaWebhooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respUser, er := cfg.db.UpgradeChirpyRed(r.Context(), userID)
+	_, er := cfg.db.UpgradeChirpyRed(r.Context(), userID)
 	if er != nil {
 		respondWithError(w, 404, "Something went wrong")
 		log.Printf(color.RedString("ERROR -- Error generated when updating user with ChirpyRed: %v", err))
